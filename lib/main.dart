@@ -1,6 +1,9 @@
-﻿import 'package:material_ui/material_ui.dart';
+﻿import 'dart:async';
+import 'package:app_links/app_links.dart';
+import 'package:material_ui/material_ui.dart';
 import 'screens/pedidos_screen.dart';
 import 'screens/produtos_screen.dart';
+import 'utils/deep_link_parser.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +23,10 @@ class DigitalStoreApp extends StatelessWidget {
     return MaterialApp(
       title: 'DigitalStore',
       debugShowCheckedModeBanner: false,
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+        DefaultWidgetsLocalizations.delegate,
+      ],
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: scheme,
@@ -70,13 +77,56 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
+  int? _produtoIdFiltro;
+
+  late final AppLinks _appLinks;
+  StreamSubscription<Uri>? _linkSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _appLinks = AppLinks();
+    _initDeepLinks();
+  }
+
+  Future<void> _initDeepLinks() async {
+    try {
+      final initialUri = await _appLinks.getInitialLink();
+      if (!mounted) return;
+      await _handleUri(initialUri);
+    } catch (_) {}
+
+    _linkSubscription = _appLinks.uriLinkStream.listen(
+      (uri) {
+        if (!mounted) return;
+        _handleUri(uri);
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _handleUri(Uri? uri) async {
+    final target = await DeepLinkParser.parse(uri);
+    if (target == null || !mounted) return;
+
+    setState(() {
+      _produtoIdFiltro = target.produtoIdFiltro;
+      _selectedIndex = target.tab == DeepLinkTab.pedidos ? 1 : 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    _linkSubscription?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final pages = [
       const ProdutosScreen(),
-      PedidosScreen(key: ValueKey('pedidos_tab_$_selectedIndex')),
+      PedidosScreen(key: ValueKey('pedidos_tab_${_selectedIndex}_${_produtoIdFiltro ?? 'all'}'), produtoIdFiltro: _produtoIdFiltro),
     ];
 
     return Scaffold(
@@ -120,7 +170,10 @@ class _HomeShellState extends State<HomeShell> {
       body: pages[_selectedIndex],
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
+        onDestinationSelected: (idx) => setState(() {
+          _selectedIndex = idx;
+          if (idx != 1) _produtoIdFiltro = null;
+        }),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.inventory_2_outlined),
@@ -137,3 +190,6 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 }
+
+
+

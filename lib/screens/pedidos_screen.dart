@@ -5,8 +5,13 @@ import '../models/produto.dart';
 
 class PedidosScreen extends StatefulWidget {
   final Produto? produtoFiltro;
+  final int? produtoIdFiltro;
 
-  const PedidosScreen({super.key, this.produtoFiltro});
+  const PedidosScreen({
+    super.key,
+    this.produtoFiltro,
+    this.produtoIdFiltro,
+  });
 
   @override
   State<PedidosScreen> createState() => _PedidosScreenState();
@@ -17,6 +22,7 @@ class _PedidosScreenState extends State<PedidosScreen> {
   List<Pedido> _pedidos = [];
   List<Produto> _produtos = [];
   Map<int, Produto> _mapaProdutos = {};
+  Produto? _produtoAtivoFiltro;
   String _filtroStatus = 'Todos';
   bool _loading = true;
 
@@ -29,26 +35,40 @@ class _PedidosScreenState extends State<PedidosScreen> {
     'Cancelado',
   ];
 
+  int? get _idFiltroEfetivo =>
+      widget.produtoFiltro?.id ?? widget.produtoIdFiltro;
+
   @override
   void initState() {
     super.initState();
+    _produtoAtivoFiltro = widget.produtoFiltro;
     _carregarDados();
   }
 
   Future<void> _carregarDados() async {
     setState(() => _loading = true);
     final produtos = await _db.listarProdutos();
-    final pedidos = widget.produtoFiltro?.id != null
-        ? await _db.listarPedidosPorProduto(widget.produtoFiltro!.id!)
+    final mapaProdutos = {
+      for (final p in produtos)
+        if (p.id != null) p.id!: p,
+    };
+
+    final idFiltro = _idFiltroEfetivo;
+    Produto? produtoFiltroResolvido = widget.produtoFiltro;
+    if (produtoFiltroResolvido == null && idFiltro != null) {
+      produtoFiltroResolvido =
+          mapaProdutos[idFiltro] ?? await _db.buscarProdutoPorId(idFiltro);
+    }
+
+    final pedidos = idFiltro != null
+        ? await _db.listarPedidosPorProduto(idFiltro)
         : await _db.listarTodosPedidos();
 
     if (!mounted) return;
     setState(() {
       _produtos = produtos;
-      _mapaProdutos = {
-        for (final p in produtos)
-          if (p.id != null) p.id!: p,
-      };
+      _mapaProdutos = mapaProdutos;
+      _produtoAtivoFiltro = produtoFiltroResolvido;
       _pedidos = pedidos;
       _loading = false;
     });
@@ -90,7 +110,8 @@ class _PedidosScreenState extends State<PedidosScreen> {
     }
 
     int produtoSelecionadoId = pedido?.produtoId ??
-        widget.produtoFiltro?.id ??
+        _produtoAtivoFiltro?.id ??
+        _idFiltroEfetivo ??
         _produtos.first.id!;
     String statusSelecionado = pedido?.status ?? _statusOpcoes.first;
     final clienteCtrl = TextEditingController(text: pedido?.cliente ?? '');
@@ -252,7 +273,10 @@ class _PedidosScreenState extends State<PedidosScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isFiltered = widget.produtoFiltro != null;
+    final isFiltered =
+        _produtoAtivoFiltro != null || _idFiltroEfetivo != null;
+    final tituloFiltro =
+        _produtoAtivoFiltro?.nome ?? 'Produto #$_idFiltroEfetivo';
     final lista = _pedidosFiltrados;
 
     final body = _loading
@@ -521,7 +545,7 @@ class _PedidosScreenState extends State<PedidosScreen> {
     if (isFiltered) {
       return Scaffold(
         appBar: AppBar(
-          title: Text('Pedidos: ${widget.produtoFiltro!.nome}'),
+          title: Text('Pedidos: $tituloFiltro'),
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _abrirFormulario(),
@@ -542,3 +566,4 @@ class _PedidosScreenState extends State<PedidosScreen> {
     );
   }
 }
+
